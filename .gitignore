@@ -18,3 +18,5 @@ binwatcher.log
 .idea/
 .vscode/
 Thumbs.db
+crash.log
+stdout.log
