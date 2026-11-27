@@ -1,0 +1,17 @@
+# Portable Go toolchain (distributed with the project, kept out of git; see README)
+/tools/
+
+# Go caches created by build.ps1
+.gopath/
+.gocache/
+.gomodcache/
+
+# 构建产物
+/dist/
+*.exe
+*.syso
+
+# IDE / 系统
+.idea/
+.vscode/
+Thumbs.db
