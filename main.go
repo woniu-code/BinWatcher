@@ -1,70 +1,196 @@
 //go:build windows
 
-// main.go — BinWatcher：回收站看门人（M2）
-// 托盘常驻 + $Recycle.Bin 事件监听 + 数量/大小双阈值三态提醒 + 二次确认一键清空
+// main.go — BinWatcher：回收站看门人（M3）
+// 托盘常驻 + 事件监听 + 双阈值三态提醒 + 一键清空 + config.json + 开机自启 + 自动清空
 package main
 
 import (
 	"fmt"
+	"io"
 	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"time"
 
 	"github.com/energye/systray"
 )
 
+// 全局配置与状态
 var (
-	statusItem *systray.MenuItem // 首行：回收站：N 个文件 / X MB（禁用态）
-	emptyItem  *systray.MenuItem // 立即清空回收站...
+	cfg      Config
+	curItems int64
+	curSize  string
+)
+
+// 菜单项
+var (
+	statusItem    *systray.MenuItem            // 首行：回收站：N 个文件 / X MB（禁用态）
+	detailItems   map[string]*systray.MenuItem // 分盘明细：盘符 -> 菜单行
+	emptyItem     *systray.MenuItem            // 立即清空回收站...
+	autoCleanItem *systray.MenuItem            // 自动清空 checkbox
+	autoStartItem *systray.MenuItem            // 开机自启 checkbox
 )
 
 func main() {
+	debug.SetGCPercent(20) // 低分配率工具收紧 GC，降低堆高水位（M3 内存优化）
+	setupLogging()
+	cfg = LoadConfig()
+	log.Println("BinWatcher 启动, cfg:", cfg)
 	systray.Run(onReady, onExit)
+}
+
+// setupLogging 日志同时写 exe 同目录 binwatcher.log（排障埋点；windowsgui 模式 stderr 不可见）
+func setupLogging() {
+	f, err := os.OpenFile(filepath.Join(exeDir(), "binwatcher.log"),
+		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		return
+	}
+	log.SetOutput(io.MultiWriter(os.Stderr, f))
+	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+}
+
+func exeDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "."
+	}
+	return filepath.Dir(exe)
 }
 
 func onReady() {
 	systray.SetIcon(iconNormal)
 	systray.SetTooltip("BinWatcher — 回收站看门人")
+
 	statusItem = systray.AddMenuItem("回收站：查询中...", "回收站当前状态（事件驱动自动刷新）")
 	statusItem.Disable()
+	detailParent := systray.AddMenuItem("分盘明细 ▸", "各盘回收站占用")
+	detailItems = make(map[string]*systray.MenuItem)
+	for _, drive := range fixedDrives() {
+		item := detailParent.AddSubMenuItem(drive+"：查询中...", "该盘回收站占用")
+		item.Disable()
+		detailItems[drive] = item
+	}
 	systray.AddSeparator()
 	emptyItem = systray.AddMenuItem("立即清空回收站...", "确认后静默清空回收站")
 	systray.AddSeparator()
+	autoCleanItem = systray.AddMenuItemCheckbox(
+		"自动清空（超阈值后 10 秒）", "告警触发后 10 秒复查仍超限则自动清空；修改需重启程序", cfg.AutoClean)
+	autoStartItem = systray.AddMenuItemCheckbox("开机自启", "随 Windows 登录自动启动", IsAutoStartOn())
+	openConfigItem := systray.AddMenuItem("打开配置文件（修改后重启生效）", "notepad 打开 config.json")
+	systray.AddSeparator()
 	quitItem := systray.AddMenuItem("退出", "退出 BinWatcher")
 
-	// 清空动作（energye/systray 用回调而非 ClickedCh）
-	emptyItem.Click(func() {
-		items, size := curItems, curSize
-		if items == 0 {
-			return // 空回收站无需动作
-		}
-		confirmed, err := ConfirmAndEmpty(items, size)
-		if err != nil {
-			log.Println("清空失败:", err)
-		}
-		if confirmed || err == nil {
-			refreshAndReport(applyUpdate) // 清空后立即刷新状态机（归零回落）
+	// 左键单击 = 快捷清空入口（右键默认弹菜单，不受影响）
+	systray.SetOnClick(func(_ systray.IMenu) { promptClear() })
+	emptyItem.Click(promptClear)
+
+	// checkbox 切换
+	autoCleanItem.Click(func() {
+		cfg.AutoClean = !cfg.AutoClean
+		setChecked(autoCleanItem, cfg.AutoClean)
+		if err := SaveConfig(cfg); err != nil {
+			log.Println("保存配置失败:", err)
 		}
 	})
-
+	autoStartItem.Click(func() {
+		if err := SetAutoStart(!IsAutoStartOn()); err != nil {
+			log.Println("设置开机自启失败:", err)
+		}
+		setChecked(autoStartItem, IsAutoStartOn())
+	})
+	openConfigItem.Click(func() {
+		if err := exec.Command("notepad.exe", configPath()).Start(); err != nil {
+			log.Println("打开配置失败:", err)
+		}
+	})
 	quitItem.Click(systray.Quit)
 
 	RunMonitor(applyUpdate)
 }
 
-// applyUpdate 把监控结果应用到 UI（图标三态 / 状态行 / tooltip / 告警通知）
+// promptClear 二次确认后清空（左键单击与菜单共用）
+func promptClear() {
+	if curItems == 0 {
+		return // 空回收站无需动作
+	}
+	confirmed, err := ConfirmAndEmpty(curItems, curSize)
+	if err != nil {
+		log.Println("清空失败:", err)
+	}
+	if confirmed || err == nil {
+		refreshAndReport(applyUpdate)
+	}
+}
+
+// setChecked 安全设置 checkbox 状态
+func setChecked(item *systray.MenuItem, checked bool) {
+	if checked {
+		item.Check()
+	} else {
+		item.Uncheck()
+	}
+}
+
+// applyUpdate 监控结果 → UI（三态图标 / 状态行 / 分盘明细 / 通知 / 自动清空调度）
+var prevLevel = LevelNormal
+
 func applyUpdate(items int64, size int64, level Level, fire bool) {
 	curItems, curSize = items, FormatBytes(size)
 	statusItem.SetTitle(fmt.Sprintf("回收站：%d 个文件 / %s", curItems, curSize))
 	systray.SetIcon(iconFor(level))
 	systray.SetTooltip(fmt.Sprintf("BinWatcher — 回收站：%d 个文件 / %s", curItems, curSize))
-	if fire {
-		SendAlertToast(curItems, curSize, DefaultThresholds)
+
+	// 分盘明细
+	for drive, item := range detailItems {
+		dItems, dSize, err := QueryRecycleBinDrive(drive)
+		if err != nil {
+			item.SetTitle(drive + "：--")
+			continue
+		}
+		item.SetTitle(fmt.Sprintf("%s盘：%d 个 / %s", strings.TrimSuffix(drive, "\\"), dItems, FormatBytes(dSize)))
 	}
+
+	// 告警 → 通知 + 自动清空调度
+	if fire {
+		log.Println("告警触发, items:", items, "size:", size, "autoClean:", cfg.AutoClean)
+		if cfg.AutoClean {
+			go autoCleanCountdown(cfg.Thresholds())
+		} else {
+			SendAlertToast(curItems, curSize, cfg.Thresholds(), false)
+		}
+	}
+
+	// 回落正常 → 归还风暴期间的堆内存（M3 内存优化）
+	if level == LevelNormal && prevLevel != LevelNormal {
+		debug.FreeOSMemory()
+	}
+	prevLevel = level
 }
 
-// 当前快照，供清空确认框文案使用
-var (
-	curItems int64
-	curSize  string
-)
+// autoCleanCountdown 自动清空：10s 复查仍超限才执行（手动清空/还原文件 = 自然撤销）
+func autoCleanCountdown(t Thresholds) {
+	SendAlertToast(curItems, curSize, t, true)
+	time.Sleep(10 * time.Second)
+	items, size, err := QueryRecycleBin()
+	if err != nil {
+		log.Println("自动清空复查失败，本轮跳过:", err)
+		return
+	}
+	if ratio(items, size, t) < 1.0 {
+		return // 复查不达标（用户已手动处理），自然撤销
+	}
+	if err := EmptyRecycleBin(); err != nil {
+		log.Println("自动清空失败:", err)
+		return
+	}
+	go SendInfoToast("BinWatcher 已自动清空回收站", fmt.Sprintf("清理了 %d 个文件 / %s", curItems, curSize))
+	refreshAndReport(applyUpdate)
+}
 
-func onExit() {}
+func onExit() {
+	log.Println("onExit: systray 优雅退出") // 若日志出现此行 = 有消息触发了 Quit
+}

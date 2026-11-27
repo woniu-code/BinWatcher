@@ -1,0 +1,80 @@
+package main
+
+// config.go — config.json 加载/保存（exe 同目录，绿色软件惯例）
+// 首次启动不存在 → 自动生成默认文件；解析失败 → 用默认值不崩溃、不重写用户文件
+
+import (
+	"encoding/json"
+	"log"
+	"os"
+	"path/filepath"
+)
+
+// Config M3 配置项
+type Config struct {
+	MaxItems   int64   `json:"max_items"`
+	MaxBytesGB float64 `json:"max_bytes_gb"`
+	AutoClean  bool    `json:"auto_clean"`
+	AutoStart  bool    `json:"auto_start"`
+}
+
+var defaultConfig = Config{
+	MaxItems:   5000,
+	MaxBytesGB: 1.0,
+	AutoClean:  false,
+	AutoStart:  false,
+}
+
+func configPath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "config.json" // 极端情况退化为工作目录
+	}
+	return filepath.Join(filepath.Dir(exe), "config.json")
+}
+
+// LoadConfig 读取配置，带字段兜底
+func LoadConfig() Config {
+	data, err := os.ReadFile(configPath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			if err := SaveConfig(defaultConfig); err != nil {
+				log.Println("生成默认配置失败:", err)
+			} else {
+				log.Println("已生成默认配置:", configPath())
+			}
+		} else {
+			log.Println("读取配置失败:", err)
+		}
+		return defaultConfig
+	}
+	cfg := defaultConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		log.Println("config.json 解析失败，使用默认值:", err)
+		return defaultConfig
+	}
+	if cfg.MaxItems <= 0 {
+		cfg.MaxItems = defaultConfig.MaxItems
+	}
+	if cfg.MaxBytesGB <= 0 {
+		cfg.MaxBytesGB = defaultConfig.MaxBytesGB
+	}
+	return cfg
+}
+
+// SaveConfig 写回配置（菜单勾选自动清空/开机自启时调用）
+func SaveConfig(c Config) error {
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(configPath(), data, 0644)
+}
+
+// Thresholds 由配置换算阈值
+func (c Config) Thresholds() Thresholds {
+	return Thresholds{
+		MaxItems: c.MaxItems,
+		MaxBytes: int64(c.MaxBytesGB * (1 << 30)),
+	}
+}

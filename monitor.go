@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -82,7 +83,17 @@ func refreshAndReport(onUpdate OnUpdate) {
 		log.Println("查询失败:", err)
 		return
 	}
-	level, fire := sm.Update(items, size, DefaultThresholds)
+	level, fire := sm.Update(items, size, cfg.Thresholds())
+	applyUpdateGuarded(onUpdate, items, size, level, fire)
+}
+
+// applyUpdateGuarded 带兜底 recover：回调 panic 只记日志不杀进程（goroutine panic 默认会终止整个进程）
+func applyUpdateGuarded(onUpdate OnUpdate, items int64, size int64, level Level, fire bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("applyUpdate panic: %v\n%s", r, debug.Stack())
+		}
+	}()
 	onUpdate(items, size, level, fire)
 }
 
