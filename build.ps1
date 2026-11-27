@@ -1,10 +1,10 @@
 # BinWatcher build script (PowerShell 5)
-# Uses portable Go from tools/go; no system Go required.
+# Uses portable Go from tools/_go (underscore dir is ignored by the go module scanner); no system Go required.
 # NOTE: ASCII only -- PowerShell 5 parses BOM-less scripts as ANSI.
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$GoExe = Join-Path $ProjectRoot "tools\go\bin\go.exe"
+$GoExe = Join-Path $ProjectRoot "tools\_go\bin\go.exe"
 $DistDir = Join-Path $ProjectRoot "dist"
 
 if (-not (Test-Path $GoExe)) {
