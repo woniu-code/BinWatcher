@@ -1,0 +1,44 @@
+# BinWatcher 发版流水线
+# 触发：推送 v* 标签（tag 是版本号单一真相源）
+# 产物：BinWatcher.exe + SHA256SUMS.txt，挂到 GitHub Release
+# 构建参数与本地 build.ps1 完全一致
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        run: go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist/BinWatcher.exe .
+
+      - name: Generate SHA256SUMS
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash dist/BinWatcher.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  BinWatcher.exe" | Out-File -FilePath dist/SHA256SUMS.txt -Encoding ascii -NoNewline
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Upload Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          name: BinWatcher ${{ github.ref_name }}
+          files: |
+            dist/BinWatcher.exe
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
