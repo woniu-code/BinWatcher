@@ -5,7 +5,6 @@
 package main
 
 import (
-	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -36,20 +35,26 @@ var (
 func main() {
 	debug.SetGCPercent(20) // 低分配率工具收紧 GC，降低堆高水位（M3 内存优化）
 	setupLogging()
+	procSetProcessDPIAware.Call() // M6：物理像素坐标（震动/图标定位/分层窗口一致）
 	cfg = LoadConfig()
 	initLang(cfg)
+	if cfg.Guardian {
+		GuardianSetEnabled(true) // M6：桌面看门人随配置启动
+	}
 	log.Println("BinWatcher 启动, cfg:", cfg)
 	systray.Run(onReady, onExit)
 }
 
-// setupLogging 日志同时写 exe 同目录 binwatcher.log（排障埋点；windowsgui 模式 stderr 不可见）
+// setupLogging 日志写 exe 同目录 binwatcher.log（排障埋点）。
+// 注意不能用 io.MultiWriter(os.Stderr, f)：windowsgui 模式 stderr 句柄无效，
+// MultiWriter 遇到第一个 writer 出错会中断，文件将一行都收不到（M6 真机踩坑）。
 func setupLogging() {
 	f, err := os.OpenFile(filepath.Join(exeDir(), "binwatcher.log"),
 		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
 		return
 	}
-	log.SetOutput(io.MultiWriter(os.Stderr, f))
+	log.SetOutput(f)
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 }
 
@@ -80,6 +85,7 @@ func onReady() {
 	autoCleanItem = systray.AddMenuItemCheckbox(
 		tr("menu_auto_clean"), tr("menu_auto_clean_hint"), cfg.AutoClean)
 	autoStartItem = systray.AddMenuItemCheckbox(tr("menu_autostart"), tr("menu_autostart_hint"), IsAutoStartOn())
+	guardianItem := systray.AddMenuItemCheckbox(tr("menu_guardian"), tr("menu_guardian_hint"), cfg.Guardian)
 	openConfigItem := systray.AddMenuItem(tr("menu_open_config"), tr("menu_open_config_hint"))
 	systray.AddSeparator()
 	aboutItem := systray.AddMenuItem(trf("menu_about", appVersion), tr("menu_about_hint"))
@@ -102,6 +108,14 @@ func onReady() {
 			log.Println("设置开机自启失败:", err)
 		}
 		setChecked(autoStartItem, IsAutoStartOn())
+	})
+	guardianItem.Click(func() {
+		cfg.Guardian = !cfg.Guardian
+		setChecked(guardianItem, cfg.Guardian)
+		GuardianSetEnabled(cfg.Guardian) // 即时启停，无需重启
+		if err := SaveConfig(cfg); err != nil {
+			log.Println("保存配置失败:", err)
+		}
 	})
 	openConfigItem.Click(func() {
 		if err := exec.Command("notepad.exe", configPath()).Start(); err != nil {
@@ -170,6 +184,10 @@ func applyUpdate(items int64, size int64, level Level, fire bool) {
 	if level == LevelNormal && prevLevel != LevelNormal {
 		debug.FreeOSMemory()
 	}
+
+	// 桌面看门人：状态跃迁驱动演出（M6；读取 prevLevel，须在赋值前调用）
+	guardianOnUpdate(level, fire)
+
 	prevLevel = level
 }
 

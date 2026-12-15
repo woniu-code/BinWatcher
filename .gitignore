@@ -11,6 +11,9 @@
 *.exe
 *.syso
 
+# AI 原图（大文件不入库，成品帧在 assets/guardian/）
+/assets/guardian_ai/
+
 # 运行日志
 binwatcher.log
 

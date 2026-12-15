@@ -10,13 +10,15 @@ import (
 	"path/filepath"
 )
 
-// Config M3 配置项（M5 增加语言字段）
+// Config M3 配置项（M5 语言 / M6 看门人）
 type Config struct {
-	MaxItems   int64   `json:"max_items"`
-	MaxBytesGB float64 `json:"max_bytes_gb"`
-	AutoClean  bool    `json:"auto_clean"`
-	AutoStart  bool    `json:"auto_start"`
-	Lang       string  `json:"lang"` // auto | zh | en
+	MaxItems     int64   `json:"max_items"`
+	MaxBytesGB   float64 `json:"max_bytes_gb"`
+	AutoClean    bool    `json:"auto_clean"`
+	AutoStart    bool    `json:"auto_start"`
+	Lang         string  `json:"lang"`         // auto | zh | en
+	Guardian     bool    `json:"guardian"`     // 桌面看门人（天兵），默认关
+	GuardianSize int     `json:"guardian_size"` // 天兵像素高度；0=自动（跟随回收站图标，Win11 尺寸消息受限时不响应）
 }
 
 var defaultConfig = Config{
@@ -25,6 +27,7 @@ var defaultConfig = Config{
 	AutoClean:  false,
 	AutoStart:  false,
 	Lang:       "auto",
+	Guardian:   false,
 }
 
 func configPath() string {
