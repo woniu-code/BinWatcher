@@ -28,13 +28,15 @@
 **开发中（Roadmap）**
 
 - [x] ~~M2：文件系统事件监听（秒级响应）+ 数量/大小双阈值 + 系统 Toast 通知 + 三态图标~~
-- [ ] M3：设置菜单（阈值自定义 / 开机自启 / 超阈值自动清空，默认关闭）+ Toast 带一键清空按钮 + 分盘明细
-- [ ] M4：GitHub Actions 自动构建 + Releases 下载 + 国内镜像
+- [x] ~~M3：设置菜单（阈值自定义 / 开机自启 / 超阈值自动清空，默认关闭）+ 左键快捷清空 + 分盘明细 + 内存优化~~
+- [x] ~~M4：GitHub Actions 自动构建 + Releases 下载 + 蜗牛工具箱下载中心 + 百度网盘镜像~~
+- [x] ~~M4.1：exe 版本信息（PE 版本资源 + 文件图标 + 托盘「关于」菜单）~~
+- [ ] M5：Toast 带一键清空按钮（需协议注册 + 单实例框架）
 
 ## ⬇️ 下载
 
-正式安装包将在 M4 通过 [GitHub Releases](https://github.com/woniu-code/BinWatcher/releases) 发布，
-并提供国内网盘镜像。当前可自行构建（见下文）。
+正式版通过 [GitHub Releases](https://github.com/woniu-code/BinWatcher/releases) 发布
+（国内镜像见[蜗牛工具箱下载中心](https://woniutool.com/downloads/binwatcher)）。
 
 ## 🔨 从源码构建
 
@@ -48,6 +50,8 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 ```
 
+首次构建会自动安装 go-winres（生成 PE 版本资源与 exe 图标，装入项目内 `.gopath\bin`，不污染系统）。
+
 产物：`dist/BinWatcher.exe`（单文件，直接双击运行，无安装、无注册表写入）。
 
 ## ⚙️ 工作原理
@@ -58,6 +62,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 | 清空回收站 | Win32 `SHEmptyRecycleBinW`（静默模式），走系统 API 而非暴力删目录 |
 | 托盘 UI | Go + [energye/systray](https://github.com/energye/systray) |
 | 图标 | `assets/gen_icon.py`（Pillow）生成，`go:embed` 嵌入 |
+| 版本信息 | `version.go` 为单一真相源，构建时 [go-winres](https://github.com/tc-hib/go-winres) 注入 PE 版本资源与 exe 图标 |
 
 不写注册表、不驻留服务、不上传任何数据，完全本地运行。
 

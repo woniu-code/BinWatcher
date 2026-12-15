@@ -24,6 +24,15 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Make version resource
+        shell: pwsh
+        run: |
+          $src = Get-Content version.go -Raw
+          if ($src -notmatch 'appVersion\s*=\s*"([^"]+)"') { throw "Cannot extract appVersion from version.go" }
+          $v = $Matches[1]
+          Write-Host "Version: $v"
+          go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --arch amd64 --file-version $v --product-version $v
+
       - name: Build
         run: go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist/BinWatcher.exe .
 

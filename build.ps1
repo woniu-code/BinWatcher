@@ -21,6 +21,24 @@ if (-not $env:GOPROXY) { $env:GOPROXY = "https://goproxy.cn,direct" }
 
 Set-Location $ProjectRoot
 
+# Extract app version from version.go (single source of truth)
+$Src = Get-Content (Join-Path $ProjectRoot "version.go") -Raw
+if ($Src -notmatch 'appVersion\s*=\s*"([^"]+)"') {
+    Write-Error "Cannot extract appVersion from version.go"
+}
+$Version = $Matches[1]
+Write-Host "Version: $Version"
+
+# Generate PE version resource + file icon (rsrc_windows_amd64.syso, linked by go build automatically)
+$WinResExe = Join-Path $ProjectRoot ".gopath\bin\go-winres.exe"
+if (-not (Test-Path $WinResExe)) {
+    Write-Host "Installing go-winres v0.3.3 into project .gopath..."
+    & $GoExe install github.com/tc-hib/go-winres@v0.3.3
+    if ($LASTEXITCODE -ne 0) { Write-Error "go-winres install failed" }
+}
+& $WinResExe make --in "winres\winres.json" --arch amd64 --file-version $Version --product-version $Version
+if ($LASTEXITCODE -ne 0) { Write-Error "go-winres make failed" }
+
 & $GoExe build -trimpath -ldflags "-s -w -H=windowsgui" -o "$DistDir\BinWatcher.exe" .
 if ($LASTEXITCODE -ne 0) { Write-Error "go build failed" }
 

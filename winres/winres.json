@@ -1,0 +1,27 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": "../assets/icon_normal.ico"
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.0.0",
+          "product_version": "0.0.0"
+        },
+        "info": {
+          "0409": {
+            "ProductName": "BinWatcher",
+            "FileDescription": "Recycle bin watcher - count/size thresholds, one-click empty",
+            "FileVersion": "0.0.0",
+            "ProductVersion": "0.0.0",
+            "LegalCopyright": "MIT License. Copyright (c) 2026 woniu-code",
+            "OriginalFilename": "BinWatcher.exe"
+          }
+        }
+      }
+    }
+  }
+}

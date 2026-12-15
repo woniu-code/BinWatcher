@@ -82,6 +82,7 @@ func onReady() {
 	autoStartItem = systray.AddMenuItemCheckbox("开机自启", "随 Windows 登录自动启动", IsAutoStartOn())
 	openConfigItem := systray.AddMenuItem("打开配置文件（修改后重启生效）", "notepad 打开 config.json")
 	systray.AddSeparator()
+	aboutItem := systray.AddMenuItem(fmt.Sprintf("关于 BinWatcher v%s", appVersion), "开源仓库：github.com/woniu-code/BinWatcher")
 	quitItem := systray.AddMenuItem("退出", "退出 BinWatcher")
 
 	// 左键单击 = 快捷清空入口（右键默认弹菜单，不受影响）
@@ -107,6 +108,7 @@ func onReady() {
 			log.Println("打开配置失败:", err)
 		}
 	})
+	aboutItem.Click(openRepo)
 	quitItem.Click(systray.Quit)
 
 	RunMonitor(applyUpdate)
@@ -193,4 +195,12 @@ func autoCleanCountdown(t Thresholds) {
 
 func onExit() {
 	log.Println("onExit: systray 优雅退出") // 若日志出现此行 = 有消息触发了 Quit
+}
+
+// openRepo 用 rundll32 打开 GitHub 仓库页（无 cmd 窗口，不阻塞菜单线程）
+func openRepo() {
+	const repoURL = "https://github.com/woniu-code/BinWatcher"
+	if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", repoURL).Start(); err != nil {
+		log.Println("打开仓库页失败:", err)
+	}
 }
