@@ -63,11 +63,11 @@ func ConfirmAndEmpty(items int64, size string) (confirmed bool, err error) {
 		mbSetForeground = 0x10000
 		idOK           = 1
 	)
-	text := fmt.Sprintf("确认清空回收站？\n\n当前共 %d 个文件 / %s\n\n清空后无法从本工具恢复。", items, size)
+	text := trf("dialog_empty_body", items, size)
 	ret, _, _ := procMessageBoxW.Call(
 		0,
 		uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(text))),
-		uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("BinWatcher — 清空回收站"))),
+		uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(tr("dialog_empty_title")))),
 		mbOKCancel|mbIconWarning|mbSetForeground,
 	)
 	if ret != idOK {

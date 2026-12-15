@@ -10,12 +10,13 @@ import (
 	"path/filepath"
 )
 
-// Config M3 配置项
+// Config M3 配置项（M5 增加语言字段）
 type Config struct {
 	MaxItems   int64   `json:"max_items"`
 	MaxBytesGB float64 `json:"max_bytes_gb"`
 	AutoClean  bool    `json:"auto_clean"`
 	AutoStart  bool    `json:"auto_start"`
+	Lang       string  `json:"lang"` // auto | zh | en
 }
 
 var defaultConfig = Config{
@@ -23,6 +24,7 @@ var defaultConfig = Config{
 	MaxBytesGB: 1.0,
 	AutoClean:  false,
 	AutoStart:  false,
+	Lang:       "auto",
 }
 
 func configPath() string {
@@ -58,6 +60,15 @@ func LoadConfig() Config {
 	}
 	if cfg.MaxBytesGB <= 0 {
 		cfg.MaxBytesGB = defaultConfig.MaxBytesGB
+	}
+	switch cfg.Lang {
+	case "", string(LangAuto): // 缺字段/空值 → auto（默认值兜底）
+		cfg.Lang = string(LangAuto)
+	case string(LangZh), string(LangEn):
+		// 合法，保留
+	default:
+		log.Println("config.json lang 非法，回退 auto:", cfg.Lang)
+		cfg.Lang = string(LangAuto)
 	}
 	return cfg
 }

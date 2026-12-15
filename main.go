@@ -5,7 +5,6 @@
 package main
 
 import (
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -38,6 +37,7 @@ func main() {
 	debug.SetGCPercent(20) // 低分配率工具收紧 GC，降低堆高水位（M3 内存优化）
 	setupLogging()
 	cfg = LoadConfig()
+	initLang(cfg)
 	log.Println("BinWatcher 启动, cfg:", cfg)
 	systray.Run(onReady, onExit)
 }
@@ -63,27 +63,27 @@ func exeDir() string {
 
 func onReady() {
 	systray.SetIcon(iconNormal)
-	systray.SetTooltip("BinWatcher — 回收站看门人")
+	systray.SetTooltip(tr("app_tooltip"))
 
-	statusItem = systray.AddMenuItem("回收站：查询中...", "回收站当前状态（事件驱动自动刷新）")
+	statusItem = systray.AddMenuItem(tr("status_querying"), tr("status_hint"))
 	statusItem.Disable()
-	detailParent := systray.AddMenuItem("分盘明细 ▸", "各盘回收站占用")
+	detailParent := systray.AddMenuItem(tr("detail_parent"), tr("detail_parent_hint"))
 	detailItems = make(map[string]*systray.MenuItem)
 	for _, drive := range fixedDrives() {
-		item := detailParent.AddSubMenuItem(drive+"：查询中...", "该盘回收站占用")
+		item := detailParent.AddSubMenuItem(trf("detail_querying", strings.TrimSuffix(drive, "\\")), tr("detail_hint"))
 		item.Disable()
 		detailItems[drive] = item
 	}
 	systray.AddSeparator()
-	emptyItem = systray.AddMenuItem("立即清空回收站...", "确认后静默清空回收站")
+	emptyItem = systray.AddMenuItem(tr("menu_empty"), tr("menu_empty_hint"))
 	systray.AddSeparator()
 	autoCleanItem = systray.AddMenuItemCheckbox(
-		"自动清空（超阈值后 10 秒）", "告警触发后 10 秒复查仍超限则自动清空；修改需重启程序", cfg.AutoClean)
-	autoStartItem = systray.AddMenuItemCheckbox("开机自启", "随 Windows 登录自动启动", IsAutoStartOn())
-	openConfigItem := systray.AddMenuItem("打开配置文件（修改后重启生效）", "notepad 打开 config.json")
+		tr("menu_auto_clean"), tr("menu_auto_clean_hint"), cfg.AutoClean)
+	autoStartItem = systray.AddMenuItemCheckbox(tr("menu_autostart"), tr("menu_autostart_hint"), IsAutoStartOn())
+	openConfigItem := systray.AddMenuItem(tr("menu_open_config"), tr("menu_open_config_hint"))
 	systray.AddSeparator()
-	aboutItem := systray.AddMenuItem(fmt.Sprintf("关于 BinWatcher v%s", appVersion), "开源仓库：github.com/woniu-code/BinWatcher")
-	quitItem := systray.AddMenuItem("退出", "退出 BinWatcher")
+	aboutItem := systray.AddMenuItem(trf("menu_about", appVersion), tr("menu_about_hint"))
+	quitItem := systray.AddMenuItem(tr("menu_quit"), tr("menu_quit_hint"))
 
 	// 左键单击 = 快捷清空入口（右键默认弹菜单，不受影响）
 	systray.SetOnClick(func(_ systray.IMenu) { promptClear() })
@@ -142,18 +142,18 @@ var prevLevel = LevelNormal
 
 func applyUpdate(items int64, size int64, level Level, fire bool) {
 	curItems, curSize = items, FormatBytes(size)
-	statusItem.SetTitle(fmt.Sprintf("回收站：%d 个文件 / %s", curItems, curSize))
+	statusItem.SetTitle(trf("status_line", curItems, curSize))
 	systray.SetIcon(iconFor(level))
-	systray.SetTooltip(fmt.Sprintf("BinWatcher — 回收站：%d 个文件 / %s", curItems, curSize))
+	systray.SetTooltip(trf("tooltip_status", curItems, curSize))
 
 	// 分盘明细
 	for drive, item := range detailItems {
 		dItems, dSize, err := QueryRecycleBinDrive(drive)
 		if err != nil {
-			item.SetTitle(drive + "：--")
+			item.SetTitle(trf("drive_na", strings.TrimSuffix(drive, "\\")))
 			continue
 		}
-		item.SetTitle(fmt.Sprintf("%s盘：%d 个 / %s", strings.TrimSuffix(drive, "\\"), dItems, FormatBytes(dSize)))
+		item.SetTitle(trf("drive_line", strings.TrimSuffix(drive, "\\"), dItems, FormatBytes(dSize)))
 	}
 
 	// 告警 → 通知 + 自动清空调度
@@ -189,7 +189,7 @@ func autoCleanCountdown(t Thresholds) {
 		log.Println("自动清空失败:", err)
 		return
 	}
-	go SendInfoToast("BinWatcher 已自动清空回收站", fmt.Sprintf("清理了 %d 个文件 / %s", curItems, curSize))
+	go SendInfoToast(tr("toast_cleaned_title"), trf("toast_cleaned_body", curItems, curSize))
 	refreshAndReport(applyUpdate)
 }
 

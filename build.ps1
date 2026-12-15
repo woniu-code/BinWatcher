@@ -36,6 +36,8 @@ if (-not (Test-Path $WinResExe)) {
     & $GoExe install github.com/tc-hib/go-winres@v0.3.3
     if ($LASTEXITCODE -ne 0) { Write-Error "go-winres install failed" }
 }
+# Pre-clean stale .syso (a locked leftover makes go-winres fail with Access denied)
+Remove-Item -ErrorAction SilentlyContinue "$ProjectRoot\rsrc_windows_amd64.syso"
 & $WinResExe make --in "winres\winres.json" --arch amd64 --file-version $Version --product-version $Version
 if ($LASTEXITCODE -ne 0) { Write-Error "go-winres make failed" }
 
